@@ -1,0 +1,104 @@
+{
+  "updatedAt": "2026-12-14",
+  "items": [
+    {
+      "id": "r091-25",
+      "title": "R091-25 | CIC regulation amendments",
+      "category": "Regulation",
+      "status": "Adopted by agency; legislative review pending",
+      "date": "2026-12-14",
+      "reference": "NAC 116 / 116A",
+      "summary": "Listed for Legislative Commission review on December 15, 2026. Proposed changes concern CIC oversight, management education, reserve studies, complaint procedures and records transitions. Approval, filing and effective date are not yet confirmed in this briefing.",
+      "impact": "Monitor the official disposition before changing compliance procedures.",
+      "source": "https://www.leg.state.nv.us/App/InterimCommittee/REL/Document/34796"
+    },
+    {
+      "id": "task-force",
+      "title": "CIC Task Force Overview Report",
+      "category": "Policy",
+      "status": "Advisory report — not law",
+      "date": "2026-12-14",
+      "reference": "Reporting period: Dec. 19, 2025 – July 29, 2026",
+      "summary": "NRED's overview identifies recommended statutory changes and other areas of policy discussion ahead of the 2027 session.",
+      "impact": "Use the report as a baseline for tracking subsequent bill drafts and proposed regulations.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "capital",
+      "title": "Capital improvement definitions",
+      "category": "Financial",
+      "status": "Task Force recommendation",
+      "date": "2026-12-14",
+      "reference": "NRS 116.3115(9)",
+      "summary": "Clarify the distinction between new or substantially different capital improvements and existing reserve components.",
+      "impact": "Could affect project classification, assessment and notice procedures.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "complaints",
+      "title": "Homeowner complaints and board responses",
+      "category": "Governance",
+      "status": "Task Force recommendation",
+      "date": "2026-12-14",
+      "reference": "NRS 116.31087",
+      "summary": "Consider a more structured complaint process, including response timelines and reciprocal protections.",
+      "impact": "Could affect complaint intake, tracking and documentation.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "sanctions",
+      "title": "Enforcement and sanctions",
+      "category": "Governance",
+      "status": "Task Force recommendation",
+      "date": "2026-12-14",
+      "reference": "NRS 116.31031",
+      "summary": "Consider proportionate sanctions and clearer notice, hearing and voting-right restrictions.",
+      "impact": "Could require changes to enforcement workflows if enacted.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "adr",
+      "title": "Alternative dispute resolution",
+      "category": "Dispute resolution",
+      "status": "Task Force recommendation",
+      "date": "2026-12-14",
+      "reference": "NRS Chapter 38",
+      "summary": "Consider nonbinding arbitration as the default dispute resolution path, with an opt-out mechanism.",
+      "impact": "May change dispute preparation, documentation and costs if adopted.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "company-registration",
+      "title": "Community management company registration",
+      "category": "Licensing",
+      "status": "Policy discussion — not a bill",
+      "date": "2026-12-14",
+      "reference": "NRS Chapter 116A",
+      "summary": "The report explores company-level registration and accountability in addition to individual manager regulation.",
+      "impact": "Potentially significant for management firms and supervising managers.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "board-education",
+      "title": "Board member education",
+      "category": "Education",
+      "status": "Policy discussion — not a bill",
+      "date": "2026-12-14",
+      "reference": "NRS Chapter 116",
+      "summary": "The report examines mandatory board education models used elsewhere.",
+      "impact": "Monitor whether Nevada proposes any training requirements or provider standards.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "structural-safety",
+      "title": "Structural safety and aging infrastructure",
+      "category": "Financial",
+      "status": "Policy discussion — not a bill",
+      "date": "2026-12-14",
+      "reference": "Potential future legislation",
+      "summary": "The report discusses structural inspections and reserve funding approaches for aging condominiums.",
+      "impact": "Potential implications for engineering, inspections and financial planning.",
+      "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    }
+  ]
+}
