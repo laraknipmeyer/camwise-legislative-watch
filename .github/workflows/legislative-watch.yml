@@ -17,7 +17,16 @@ jobs:
       - name: Retrieve repository
         uses: actions/checkout@v4
 
-      - name: Validate legislative data
-        run: |
-          python -m json.tool legislative-watch.json > /dev/null
-          echo "CAMwise legislative data validated successfully."
+      - name: Validate legislative feed
+        run: python -m json.tool legislative-watch.json > /dev/null
+
+      - name: Check Nevada legislative sources
+        run: python update_legislative_watch.py
+
+      - name: Save monitoring report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAMwise-monitoring-report
+          path: monitoring-report.json
+          retention-days: 30
