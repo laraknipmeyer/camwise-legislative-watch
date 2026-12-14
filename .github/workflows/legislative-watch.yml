@@ -1,0 +1,23 @@
+name: CAMwise Legislative Watch - Daily Update
+
+on:
+  schedule:
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  legislative-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Retrieve repository
+        uses: actions/checkout@v4
+
+      - name: Validate legislative data
+        run: |
+          python -m json.tool legislative-watch.json > /dev/null
+          echo "CAMwise legislative data validated successfully."
