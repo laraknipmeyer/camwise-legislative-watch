@@ -6,27 +6,176 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: camwise-legislative-watch
+  cancel-in-progress: false
 
 jobs:
   legislative-watch:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    environment:
+      name: github-pages
+
     steps:
       - name: Retrieve repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Validate legislative feed
         run: python -m json.tool legislative-watch.json > /dev/null
 
-      - name: Check Nevada legislative sources
+      - name: Monitor Nevada legislative sources
         run: python update_legislative_watch.py
 
+      - name: Update public legislative feed
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          from urllib.parse import urlparse
+
+          path = Path("legislative-watch.json")
+          feed = json.loads(path.read_text())
+          report = json.loads(
+              Path("monitoring-report.json").read_text()
+          )
+
+          items = feed["items"]
+          added = 0
+          date = report["checkedAt"][:10]
+
+          for source in report["sources"]:
+              if source.get("status") != "retrieved":
+                  continue
+
+              for candidate in source.get("candidates", []):
+                  identifier = str(
+                      candidate.get("identifier", "")
+                  ).strip()
+
+                  description = str(
+                      candidate.get("description")
+                      or candidate.get("title")
+                      or candidate.get("text")
+                      or ""
+                  ).strip()
+
+                  url = (
+                      candidate.get("url")
+                      or candidate.get("source")
+                      or source.get("url")
+                  )
+
+                  if not isinstance(url, str):
+                      url = source.get("url", "")
+
+                  parsed = urlparse(url)
+
+                  if parsed.scheme != "https":
+                      continue
+
+                  if parsed.hostname not in {
+                      "www.leg.state.nv.us",
+                      "leg.state.nv.us"
+                  }:
+                      continue
+
+                  if not re.fullmatch(
+                      r"BDR\s+\d+[A-Z]?\s*-\s*\d+",
+                      identifier,
+                      re.I
+                  ):
+                      continue
+
+                  if not re.search(
+                      r"common[\s-]+interest communit|"
+                      r"homeowners?['’]?\s+association|"
+                      r"condominium",
+                      description,
+                      re.I
+                  ):
+                      continue
+
+                  item_id = "auto-" + re.sub(
+                      r"[^a-z0-9]+", "-",
+                      identifier.lower()
+                  ).strip("-")
+
+                  if any(
+                      item.get("id") == item_id
+                      or identifier.lower() in
+                      json.dumps(item).lower()
+                      for item in items
+                  ):
+                      continue
+
+                  items.append({
+                      "id": item_id,
+                      "title": identifier + " | Legislative Watch",
+                      "category": "Automated Watch",
+                      "status": "Pending review - not enacted law",
+                      "date": date,
+                      "reference": identifier,
+                      "summary": description,
+                      "impact": (
+                          "Automatically detected. "
+                          "Pending CAMwise review. "
+                          "Legal implications are not verified."
+                      ),
+                      "source": url
+                  })
+
+                  added += 1
+
+          if added:
+              path.write_text(
+                  json.dumps(
+                      feed,
+                      indent=2,
+                      ensure_ascii=False
+                  ) + "\n",
+                  encoding="utf-8"
+              )
+
+          print(f"New legislative watch entries: {added}")
+          PY
+
       - name: Save monitoring report
-        if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: CAMwise-monitoring-report
           path: monitoring-report.json
-          retention-days: 30
+
+      - name: Save public feed
+        run: |
+          git config user.name "CAMwise Legislative Watch"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add legislative-watch.json
+          if git diff --cached --quiet; then
+            echo "No new public updates."
+          else
+            git commit -m "Update CAMwise legislative watch"
+            git push
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare public website files
+        run: |
+          mkdir -p public
+          cp legislative-watch.json public/
+
+      - name: Upload public website files
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Publish legislative feed
+        uses: actions/deploy-pages@v4
