@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 from urllib.request import Request, urlopen
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
@@ -33,8 +33,9 @@ KEYWORDS = re.compile(
 )
 
 IDENTIFIER = re.compile(
-    r"\bBDR\s+[\w-]+|"
+    r"\bBDR\s+\d+[A-Z]?\s*-\s*\d+\b|"
     r"\b(?:AB|SB)\s*\d+\b|"
+    r"\b(?:Assembly|Senate)\s+Bill\s+(?:No\.?\s*)?\d+\b|"
     r"\bR\d{3}-\d{2}\b",
     re.I
 )
@@ -42,16 +43,35 @@ IDENTIFIER = re.compile(
 DOCUMENT = re.compile(
     r"regulation|legislation|recommendation|"
     r"proposed|workshop|hearing|report|"
-    r"agenda|minutes|adopted",
+    r"agenda|minutes|adopted|amendment",
     re.I
 )
 
+EXCLUDE = re.compile(
+    r"state holidays|privacy policy|"
+    r"accessibility|contact us|"
+    r"employment opportunities|"
+    r"site map|website disclaimer|"
+    r"commission meetings\s*&\s*agendas",
+    re.I
+)
+
+OFFICIAL_HOSTS = {
+    "leg.state.nv.us",
+    "www.leg.state.nv.us",
+    "red.nv.gov",
+    "www.red.nv.gov"
+}
+
 
 class PageParser(HTMLParser):
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts = []
         self.links = []
+        self.rows = []
+        self.row = None
         self.skip = 0
         self.href = None
         self.anchor = []
@@ -59,10 +79,19 @@ class PageParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "noscript"):
             self.skip += 1
+
         if self.skip:
             return
+
+        if tag == "tr":
+            self.row = []
+
         if tag in ("tr", "p", "li", "div", "br"):
             self.parts.append("\n")
+
+        if tag in ("td", "th"):
+            self.parts.append(" ")
+
         if tag == "a":
             self.href = dict(attrs).get("href")
             self.anchor = []
@@ -71,24 +100,39 @@ class PageParser(HTMLParser):
         if tag in ("script", "style", "noscript"):
             self.skip = max(0, self.skip - 1)
             return
+
         if self.skip:
             return
+
         if tag == "a":
             if self.href:
                 self.links.append((
                     self.href,
                     " ".join(self.anchor)
                 ))
+
             self.href = None
             self.anchor = []
+
+        if tag == "tr":
+            if self.row:
+                self.rows.append(" ".join(self.row))
+            self.row = None
+
         if tag in ("tr", "p", "li", "div"):
             self.parts.append("\n")
 
     def handle_data(self, data):
-        if not self.skip:
-            self.parts.append(data)
-            if self.href is not None:
-                self.anchor.append(data)
+        if self.skip:
+            return
+
+        self.parts.append(data)
+
+        if self.row is not None:
+            self.row.append(data)
+
+        if self.href is not None:
+            self.anchor.append(data)
 
 
 def normalize(text):
@@ -101,6 +145,55 @@ def fingerprint(text):
     ).hexdigest()
 
 
+def official_url(url):
+    parsed = urlparse(url)
+
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in OFFICIAL_HOSTS
+    )
+
+
+def fetch_page(url):
+    request = Request(
+        url,
+        headers={
+            "User-Agent":
+                "CAMwise Legislative Watch/3.0"
+        }
+    )
+
+    with urlopen(request, timeout=30) as response:
+        final_url = response.geturl()
+
+        if not official_url(final_url):
+            raise ValueError(
+                "Unexpected nonofficial redirect"
+            )
+
+        html = response.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
+    parser = PageParser()
+    parser.feed(html)
+
+    return parser, final_url
+
+
+def classify_candidate(identifier):
+    identifier = identifier.upper()
+
+    if identifier.startswith("BDR"):
+        return "Bill Draft Request"
+
+    if identifier.startswith("R"):
+        return "Regulation"
+
+    return "Bill"
+
+
 def check_source(name, url):
     result = {
         "name": name,
@@ -108,30 +201,18 @@ def check_source(name, url):
         "status": "unverified",
         "fingerprint": None,
         "matches": [],
+        "candidates": [],
         "documents": []
     }
 
     try:
-        request = Request(
-            url,
-            headers={
-                "User-Agent":
-                    "CAMwise Legislative Watch/2.0"
-            }
-        )
-
-        with urlopen(request, timeout=30) as response:
-            html = response.read().decode(
-                "utf-8", errors="replace"
-            )
-            final_url = response.geturl()
-
-        parser = PageParser()
-        parser.feed(html)
+        parser, final_url = fetch_page(url)
 
         lines = [
             normalize(line)
-            for line in "".join(parser.parts).splitlines()
+            for line in "".join(
+                parser.parts
+            ).splitlines()
             if normalize(line)
         ]
 
@@ -141,8 +222,7 @@ def check_source(name, url):
             result["status"] = "retrieval_incomplete"
             result["warning"] = (
                 "Insufficient extracted content. "
-                "JavaScript rendering or manual review "
-                "may be required."
+                "Manual review may be required."
             )
             return result
 
@@ -152,48 +232,115 @@ def check_source(name, url):
         seen = set()
 
         if name.startswith("Nevada"):
-            for index, line in enumerate(lines):
-                if not KEYWORDS.search(line):
+
+            rows = [
+                normalize(row)
+                for row in parser.rows
+                if normalize(row)
+            ]
+
+            blocks = rows + lines
+
+            for candidate in blocks:
+
+                if not KEYWORDS.search(candidate):
                     continue
 
-                candidate = line
+                if EXCLUDE.search(candidate):
+                    continue
 
-                if not IDENTIFIER.search(candidate):
-                    candidate = " ".join(
-                        lines[max(0, index - 1):index + 2]
-                    )
+                identifiers = IDENTIFIER.findall(
+                    candidate
+                )
 
-                if not IDENTIFIER.search(candidate):
+                if not identifiers:
                     continue
 
                 if len(candidate) > 1200:
                     continue
 
-                key = candidate.casefold()
+                for identifier in identifiers:
 
-                if key not in seen:
+                    identifier = normalize(
+                        identifier
+                    ).upper()
+
+                    key = re.sub(
+                        r"\s+", "", identifier
+                    )
+
+                    if key in seen:
+                        continue
+
                     seen.add(key)
-                    result["matches"].append(candidate)
+
+                    result["matches"].append(
+                        candidate
+                    )
+
+                    result["candidates"].append({
+                        "identifier": identifier,
+                        "category":
+                            classify_candidate(
+                                identifier
+                            ),
+                        "description": candidate,
+                        "source": final_url,
+                        "status":
+                            "Detected - requires review"
+                    })
 
             if not IDENTIFIER.search(text):
-                result["status"] = "coverage_unverified"
+                result["status"] = (
+                    "coverage_unverified"
+                )
+
                 result["warning"] = (
-                    "No legislative identifiers extracted. "
-                    "Do not interpret as no developments."
+                    "No legislative identifiers "
+                    "extracted. This does not establish "
+                    "that no developments exist."
                 )
 
         else:
+
             for href, label in parser.links:
+
                 label = normalize(label)
                 absolute = urljoin(final_url, href)
 
-                if not absolute.startswith("https://"):
+                if not official_url(absolute):
                     continue
 
+                if EXCLUDE.search(label):
+                    continue
+
+                if EXCLUDE.search(absolute):
+                    continue
+
+                path = urlparse(
+                    absolute
+                ).path.lower()
+
+                is_pdf = path.endswith(".pdf")
+
+                has_identifier = bool(
+                    IDENTIFIER.search(
+                        label + " " + absolute
+                    )
+                )
+
+                relevant_document = (
+                    is_pdf
+                    and (
+                        DOCUMENT.search(label)
+                        or KEYWORDS.search(label)
+                        or DOCUMENT.search(path)
+                    )
+                )
+
                 if not (
-                    DOCUMENT.search(label)
-                    or IDENTIFIER.search(label)
-                    or ".pdf" in absolute.lower()
+                    has_identifier
+                    or relevant_document
                 ):
                     continue
 
@@ -217,23 +364,45 @@ def check_source(name, url):
 
 
 def main():
+
     report = {
         "checkedAt": datetime.now(
             timezone.utc
         ).isoformat(),
         "mode": "monitoring_only",
+        "version": "3.0",
         "sources": []
     }
 
     for name, url in SOURCES.items():
+
         result = check_source(name, url)
+
         report["sources"].append(result)
 
         print(
             f"{name}: {result['status']} | "
-            f"{len(result['matches'])} legislative candidates | "
-            f"{len(result['documents'])} document links"
+            f"{len(result['matches'])} "
+            f"legislative candidates | "
+            f"{len(result['documents'])} "
+            f"document links"
         )
+
+        for candidate in result["candidates"]:
+            print(
+                "CANDIDATE: "
+                + candidate["identifier"]
+                + " | "
+                + candidate["description"]
+            )
+
+        for document in result["documents"]:
+            print(
+                "DOCUMENT: "
+                + document["title"]
+                + " | "
+                + document["url"]
+            )
 
         if result.get("warning"):
             print(result["warning"])
@@ -256,3 +425,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
