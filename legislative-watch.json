@@ -99,6 +99,17 @@
       "summary": "The report discusses structural inspections and reserve funding approaches for aging condominiums.",
       "impact": "Potential implications for engineering, inspections and financial planning.",
       "source": "https://www.red.nv.gov/siteassets/meetings/task-force/2026/december/cic-task-force-report.pdf"
+    },
+    {
+      "id": "auto-bdr-10-220",
+      "title": "BDR 10-220 | Legislative Watch",
+      "category": "Automated Watch",
+      "status": "Pending review - not enacted law",
+      "date": "2026-12-15",
+      "reference": "BDR 10-220",
+      "summary": "Revises provisions relating to common-interest communities. (BDR 10-220)",
+      "impact": "Automatically detected. Pending CAMwise review. Legal implications are not verified.",
+      "source": "https://www.leg.state.nv.us/App/NELIS/REL/84th2027/Bills/Prefiled"
     }
   ]
 }
