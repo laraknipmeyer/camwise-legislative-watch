@@ -3,16 +3,16 @@ import json
 import re
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.parse import urljoin
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
+BASE = "https://www.leg.state.nv.us/App/NELIS/REL/84th2027"
+
 SOURCES = {
-    "Nevada Prefiled Bills":
-        "https://www.leg.state.nv.us/App/NELIS/REL/84th2027/Bills/Prefiled",
-    "Nevada Bill Draft Requests":
-        "https://www.leg.state.nv.us/App/NELIS/REL/84th2027/Bdrs/List",
-    "Nevada Legislative Reports":
-        "https://www.leg.state.nv.us/App/NELIS/REL/84th2027/Reports",
+    "Nevada Prefiled Bills": BASE + "/Bills/Prefiled",
+    "Nevada Bill Draft Requests": BASE + "/Bdrs/List",
+    "Nevada Legislative Reports": BASE + "/Reports",
     "NRED CIC Task Force":
         "https://www.red.nv.gov/Ombudsman/CIC-Task-Force/",
     "NRED CIC Commission":
@@ -20,102 +20,239 @@ SOURCES = {
 }
 
 KEYWORDS = re.compile(
-    r"common.interest communit|homeowners.association|"
-    r"homeowner.association|community association|"
-    r"condominium|NRS\s*116|NAC\s*116|"
-    r"reserve stud|ombudsman|\bHOA\b",
-    re.IGNORECASE
+    r"common[\s-]+interest communit|"
+    r"homeowners?['’]?\s+association|"
+    r"community association|"
+    r"condominium|"
+    r"\bHOAs?\b|"
+    r"\bNRS\s+116A?\b|"
+    r"\bNAC\s+116A?\b|"
+    r"reserve stud(?:y|ies)|"
+    r"community manager",
+    re.I
 )
+
+IDENTIFIER = re.compile(
+    r"\bBDR\s+[\w-]+|"
+    r"\b(?:AB|SB)\s*\d+\b|"
+    r"\bR\d{3}-\d{2}\b",
+    re.I
+)
+
+DOCUMENT = re.compile(
+    r"regulation|legislation|recommendation|"
+    r"proposed|workshop|hearing|report|"
+    r"agenda|minutes|adopted",
+    re.I
+)
+
 
 class PageParser(HTMLParser):
     def __init__(self):
-        super().__init__()
+        super().__init__(convert_charrefs=True)
         self.parts = []
-        self.hidden = 0
+        self.links = []
+        self.skip = 0
+        self.href = None
+        self.anchor = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style"):
-            self.hidden += 1
+        if tag in ("script", "style", "noscript"):
+            self.skip += 1
+        if self.skip:
+            return
+        if tag in ("tr", "p", "li", "div", "br"):
+            self.parts.append("\n")
+        if tag == "a":
+            self.href = dict(attrs).get("href")
+            self.anchor = []
 
     def handle_endtag(self, tag):
-        if tag in ("script", "style"):
-            self.hidden = max(0, self.hidden - 1)
+        if tag in ("script", "style", "noscript"):
+            self.skip = max(0, self.skip - 1)
+            return
+        if self.skip:
+            return
+        if tag == "a":
+            if self.href:
+                self.links.append((
+                    self.href,
+                    " ".join(self.anchor)
+                ))
+            self.href = None
+            self.anchor = []
+        if tag in ("tr", "p", "li", "div"):
+            self.parts.append("\n")
 
     def handle_data(self, data):
-        if not self.hidden and data.strip():
-            self.parts.append(" ".join(data.split()))
+        if not self.skip:
+            self.parts.append(data)
+            if self.href is not None:
+                self.anchor.append(data)
 
-def retrieve(url):
-    request = Request(
-        url,
-        headers={"User-Agent": "CAMwise-Legislative-Watch/1.0"}
-    )
-    with urlopen(request, timeout=45) as response:
-        html = response.read().decode("utf-8", errors="replace")
 
-    parser = PageParser()
-    parser.feed(html)
-    return parser.parts
+def normalize(text):
+    return " ".join(text.split())
+
+
+def fingerprint(text):
+    return hashlib.sha256(
+        text.encode("utf-8")
+    ).hexdigest()
+
+
+def check_source(name, url):
+    result = {
+        "name": name,
+        "url": url,
+        "status": "unverified",
+        "fingerprint": None,
+        "matches": [],
+        "documents": []
+    }
+
+    try:
+        request = Request(
+            url,
+            headers={
+                "User-Agent":
+                    "CAMwise Legislative Watch/2.0"
+            }
+        )
+
+        with urlopen(request, timeout=30) as response:
+            html = response.read().decode(
+                "utf-8", errors="replace"
+            )
+            final_url = response.geturl()
+
+        parser = PageParser()
+        parser.feed(html)
+
+        lines = [
+            normalize(line)
+            for line in "".join(parser.parts).splitlines()
+            if normalize(line)
+        ]
+
+        text = "\n".join(lines)
+
+        if len(text.strip()) < 100:
+            result["status"] = "retrieval_incomplete"
+            result["warning"] = (
+                "Insufficient extracted content. "
+                "JavaScript rendering or manual review "
+                "may be required."
+            )
+            return result
+
+        result["status"] = "retrieved"
+        result["fingerprint"] = fingerprint(text)
+
+        seen = set()
+
+        if name.startswith("Nevada"):
+            for index, line in enumerate(lines):
+                if not KEYWORDS.search(line):
+                    continue
+
+                candidate = line
+
+                if not IDENTIFIER.search(candidate):
+                    candidate = " ".join(
+                        lines[max(0, index - 1):index + 2]
+                    )
+
+                if not IDENTIFIER.search(candidate):
+                    continue
+
+                if len(candidate) > 1200:
+                    continue
+
+                key = candidate.casefold()
+
+                if key not in seen:
+                    seen.add(key)
+                    result["matches"].append(candidate)
+
+            if not IDENTIFIER.search(text):
+                result["status"] = "coverage_unverified"
+                result["warning"] = (
+                    "No legislative identifiers extracted. "
+                    "Do not interpret as no developments."
+                )
+
+        else:
+            for href, label in parser.links:
+                label = normalize(label)
+                absolute = urljoin(final_url, href)
+
+                if not absolute.startswith("https://"):
+                    continue
+
+                if not (
+                    DOCUMENT.search(label)
+                    or IDENTIFIER.search(label)
+                    or ".pdf" in absolute.lower()
+                ):
+                    continue
+
+                if absolute in seen:
+                    continue
+
+                seen.add(absolute)
+
+                result["documents"].append({
+                    "title": label or absolute,
+                    "url": absolute,
+                    "status": "requires_review"
+                })
+
+        return result
+
+    except Exception as error:
+        result["status"] = "retrieval_failed"
+        result["error"] = str(error)
+        return result
+
 
 def main():
-    feed = json.loads(
-        Path("legislative-watch.json").read_text(encoding="utf-8")
-    )
-    if not isinstance(feed.get("items"), list):
-        raise ValueError("Invalid CAMwise data feed")
-
     report = {
-        "checkedAt": datetime.now(timezone.utc).isoformat(),
+        "checkedAt": datetime.now(
+            timezone.utc
+        ).isoformat(),
+        "mode": "monitoring_only",
         "sources": []
     }
 
-    failures = 0
-
     for name, url in SOURCES.items():
-        try:
-            parts = retrieve(url)
-            if len(" ".join(parts)) < 500:
-                raise ValueError("Insufficient source content")
+        result = check_source(name, url)
+        report["sources"].append(result)
 
-            matches = sorted(set(
-                part for part in parts
-                if KEYWORDS.search(part)
-            ))
+        print(
+            f"{name}: {result['status']} | "
+            f"{len(result['matches'])} legislative candidates | "
+            f"{len(result['documents'])} document links"
+        )
 
-            fingerprint = hashlib.sha256(
-                "\n".join(matches).encode("utf-8")
-            ).hexdigest()
+        if result.get("warning"):
+            print(result["warning"])
 
-            report["sources"].append({
-                "name": name,
-                "url": url,
-                "status": "retrieved",
-                "fingerprint": fingerprint,
-                "matches": matches
-            })
-
-            print(f"{name}: {len(matches)} potential matches")
-
-        except Exception as error:
-            failures += 1
-            report["sources"].append({
-                "name": name,
-                "url": url,
-                "status": "error",
-                "error": str(error)
-            })
-            print(f"{name}: ERROR - {error}")
+        if result.get("error"):
+            print(result["error"])
 
     Path("monitoring-report.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False),
+        json.dumps(
+            report,
+            indent=2,
+            ensure_ascii=False
+        ),
         encoding="utf-8"
     )
 
     print("Monitoring report generated.")
     print("Public legislative feed left unchanged.")
 
-    if failures:
-        raise SystemExit(1)
 
 if __name__ == "__main__":
     main()
